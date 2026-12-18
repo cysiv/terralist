@@ -116,12 +116,12 @@ The secret to use when signing authorization tokens.
 
 ### `oauth-state-secret`
 
-The secret to use when signing the OAuth state passed to the identity provider.
+The secret to use when signing the OAuth state passed to the identity provider. Required when `oauth-provider` is configured; omit it for password-only dashboard login.
 
 | Name | Value |
 | --- | --- |
 | type | string |
-| required | yes |
+| required | when `oauth-provider` is configured |
 | default | `n/a` |
 | cli | `--oauth-state-secret` |
 | env | `TERRALIST_OAUTH_STATE_SECRET` |
@@ -237,16 +237,44 @@ The duration for which auth tokens remain valid.
 
 ### `oauth-provider`
 
-The OAuth 2.0 provider.
+The OAuth 2.0 provider. Required for Terraform CLI login. It can be omitted when both `login-username` and `login-password` are configured for dashboard-only password login.
 
 | Name | Value |
 | --- | --- |
 | type | select |
 | choices | `github`, `bitbucket`, `gitlab`, `oidc`, `saml` |
-| required | yes |
+| required | unless both dashboard login credentials are configured |
 | default | `n/a` |
 | cli | `--oauth-provider` |
 | env | `TERRALIST_OAUTH_PROVIDER` |
+
+### `login-username` and `login-password`
+
+Enable a shared username and password for web dashboard login. Set both values
+to enable the password form; if only one is set, Terralist refuses to start.
+They can be used alongside OAuth or instead of OAuth for dashboard-only login.
+Without an OAuth provider, Terraform CLI login is unavailable. The password is
+provided as standard padded Base64 and decoded before it is hashed with bcrypt
+at startup. This encoding is reversible, not encryption. The Base64 value must
+be used consistently in YAML, CLI, environment, and Docker secret-file inputs.
+Prefer setting it through `TERRALIST_LOGIN_PASSWORD` rather than a command-line
+argument, and only use this login over HTTPS; Terralist rejects non-HTTPS login
+requests except on loopback.
+When using a TLS-terminating reverse proxy, set `url` to the public HTTPS URL and
+ensure the proxy overwrites `X-Forwarded-Proto` with `https`. In the Docker image,
+`TERRALIST_LOGIN_USERNAME_FILE` and
+`TERRALIST_LOGIN_PASSWORD_FILE` can point to files containing the credentials.
+This account uses the configured default RBAC role and can be assigned
+additional policies by its username. It does not replace Terraform CLI
+authentication, which requires the configured OAuth provider.
+
+| Name | Value |
+| --- | --- |
+| type | string |
+| required | no; configure both values together |
+| default | `n/a` |
+| cli | `--login-username`, `--login-password` |
+| env | `TERRALIST_LOGIN_USERNAME`, `TERRALIST_LOGIN_PASSWORD` |
 
 ### `oauth-preferred-email-domain`
 

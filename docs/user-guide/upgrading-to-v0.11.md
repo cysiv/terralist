@@ -59,7 +59,7 @@ API keys created from the Settings page keep working unchanged.
 
 ### Set `oauth-state-secret`
 
-[`oauth-state-secret`](../configuration.md#oauth-state-secret) is required. v0.10 derived it from `token-signing-secret` when it was not set, and logged a warning about it. v0.11 refuses to start without it.
+[`oauth-state-secret`](../configuration.md#oauth-state-secret) is required when `oauth-provider` is configured. v0.10 derived it from `token-signing-secret` when it was not set, and logged a warning about it. v0.11 refuses to start an OAuth-enabled instance without it. Password-only dashboard instances may omit it.
 
 Any random string works:
 

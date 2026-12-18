@@ -2,8 +2,10 @@ package controllers
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"terralist/internal/server/models/oauth"
 	"terralist/internal/server/services"
@@ -23,7 +25,8 @@ const (
 	tokenRoute     = "/token"
 	redirectRoute  = "/redirect"
 
-	sessionRoute = "/session"
+	sessionRoute      = "/session"
+	passwordLoginRoute = "/password"
 )
 
 // LoginController registers the endpoints required to handle the OAUTH 2.0
@@ -50,8 +53,14 @@ type LoginController interface {
 
 // DefaultLoginController is a concrete implementation of LoginController.
 type DefaultLoginController struct {
-	Store        session.Store
-	LoginService services.LoginService
+	Store                    session.Store
+	LoginService             services.LoginService
+	OAuthEnabled             bool
+	PasswordLogin            services.PasswordLoginAuthenticator
+	PasswordLoginRateLimiter interface {
+		Allow(ip string) bool
+	}
+	CrossOrigin               *http.CrossOriginProtection
 
 	HostURL *url.URL
 
@@ -88,6 +97,10 @@ func (c *DefaultLoginController) Subscribe(apis ...*gin.RouterGroup) {
 	tfApi := apis[0]
 
 	tfApi.GET(authorizeRoute, func(ctx *gin.Context) {
+		if !c.requireOAuth(ctx) {
+			return
+		}
+
 		r := &oauth.Request{
 			ClientID:            ctx.Query("client_id"),
 			CodeChallenge:       ctx.Query("code_challenge"),
@@ -123,6 +136,10 @@ func (c *DefaultLoginController) Subscribe(apis ...*gin.RouterGroup) {
 	})
 
 	tfApi.POST(tokenRoute, func(ctx *gin.Context) {
+		if !c.requireOAuth(ctx) {
+			return
+		}
+
 		var r oauth.TokenValidationRequest
 		if err := ctx.Bind(&r); err != nil {
 			// if we catch an error, we don't know where to redirect, just exit the routine
@@ -162,7 +179,15 @@ func (c *DefaultLoginController) Subscribe(apis ...*gin.RouterGroup) {
 	// api holds the routes that are not described by the Terraform protocol
 	api := apis[1]
 
+	if c.PasswordLogin != nil {
+		api.POST(passwordLoginRoute, c.passwordLogin)
+	}
+
 	api.GET(redirectRoute, func(ctx *gin.Context) {
+		if !c.requireOAuth(ctx) {
+			return
+		}
+
 		code := ctx.Query("code")
 		state := ctx.Query("state")
 
@@ -318,6 +343,84 @@ func (c *DefaultLoginController) Subscribe(apis ...*gin.RouterGroup) {
 
 		ctx.Status(http.StatusNoContent)
 	})
+}
+
+func (c *DefaultLoginController) requireOAuth(ctx *gin.Context) bool {
+	if c.OAuthEnabled {
+		return true
+	}
+
+	ctx.AbortWithStatus(http.StatusNotFound)
+	return false
+}
+
+func (c *DefaultLoginController) passwordLogin(ctx *gin.Context) {
+	if !c.passwordLoginRequestIsSecure(ctx) || c.CrossOrigin == nil || c.CrossOrigin.Check(ctx.Request) != nil {
+		ctx.AbortWithStatus(http.StatusForbidden)
+		return
+	}
+
+	if c.PasswordLoginRateLimiter == nil {
+		ctx.AbortWithStatus(http.StatusServiceUnavailable)
+		return
+	}
+	if !c.PasswordLoginRateLimiter.Allow(ctx.ClientIP()) {
+		ctx.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+			"errors": []string{"too many login attempts; try again later"},
+		})
+		return
+	}
+
+	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, 4<<10)
+	var request struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		ctx.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+
+	if !c.PasswordLogin.Authenticate(request.Username, request.Password) {
+		ctx.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+			"errors": []string{"invalid username or password"},
+		})
+		return
+	}
+
+	sess, err := c.Store.New(ctx.Request)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to create password login session")
+		ctx.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	sess.Set("user", &auth.User{Name: request.Username})
+
+	if err := c.Store.Save(ctx.Request, ctx.Writer, sess); err != nil {
+		log.Error().Err(err).Msg("Failed to save password login session")
+		ctx.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+
+	ctx.Status(http.StatusNoContent)
+}
+
+func (c *DefaultLoginController) passwordLoginRequestIsSecure(ctx *gin.Context) bool {
+	if c.HostURL == nil {
+		return false
+	}
+
+	host := strings.ToLower(c.HostURL.Hostname())
+	loopback := host == "localhost"
+	if ip := net.ParseIP(host); ip != nil {
+		loopback = ip.IsLoopback()
+	}
+	if loopback {
+		return true
+	}
+
+	return c.HostURL.Scheme == "https" &&
+		(ctx.Request.TLS != nil || strings.EqualFold(ctx.GetHeader("X-Forwarded-Proto"), "https"))
 }
 
 func (c *DefaultLoginController) redirectWithError(

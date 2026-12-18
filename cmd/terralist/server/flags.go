@@ -35,6 +35,8 @@ const (
 	MySQLDatabaseFlag = "mysql-database"
 
 	OAuthProviderFlag = "oauth-provider"
+	LoginUsernameFlag = "login-username"
+	LoginPasswordFlag = "login-password"
 
 	GitHubClientIDFlag     = "gh-client-id"
 	GitHubClientSecretFlag = "gh-client-secret"
@@ -232,9 +234,15 @@ var flags = map[string]cli.Flag{
 	},
 
 	OAuthProviderFlag: &cli.StringFlag{
-		Description: "The OAuth 2.0 provider.",
+		Description: "The OAuth 2.0 provider; required for Terraform CLI login and optional for dashboard password-only login.",
 		Choices:     []string{"github", "bitbucket", "gitlab", "oidc", "saml"},
-		Required:    true,
+	},
+	LoginUsernameFlag: &cli.StringFlag{
+		Description: "Optional username for dashboard password login.",
+	},
+	LoginPasswordFlag: &cli.StringFlag{
+		Description: "Optional standard Base64-encoded password for dashboard login; prefer the TERRALIST_LOGIN_PASSWORD environment variable.",
+		Hidden:      true,
 	},
 	GitHubClientIDFlag: &cli.StringFlag{
 		Description: "The GitHub OAuth Application client ID.",
@@ -380,8 +388,7 @@ var flags = map[string]cli.Flag{
 		Required:    true,
 	},
 	OAuthStateSecretFlag: &cli.StringFlag{
-		Description: "The secret to use when signing the OAuth state.",
-		Required:    true,
+		Description: "The secret to use when signing OAuth state; required when an OAuth provider is configured.",
 	},
 
 	PreferredEmailDomainFlag: &cli.StringFlag{

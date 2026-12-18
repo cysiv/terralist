@@ -194,6 +194,8 @@ func (s *Command) run() error {
 		TokenSigningSecret:         flags[TokenSigningSecretFlag].(*cli.StringFlag).Value,
 		OAuthStateSecret:           flags[OAuthStateSecretFlag].(*cli.StringFlag).Value,
 		OauthProvider:              flags[OAuthProviderFlag].(*cli.StringFlag).Value,
+		LoginUsername:              flags[LoginUsernameFlag].(*cli.StringFlag).Value,
+		LoginPassword:              flags[LoginPasswordFlag].(*cli.StringFlag).Value,
 		CustomCompanyName:          flags[CustomCompanyNameFlag].(*cli.StringFlag).Value,
 		ModulesAnonymousRead:       flags[ModulesAnonymousReadFlag].(*cli.BoolFlag).Value,
 		ProvidersAnonymousRead:     flags[ProvidersAnonymousReadFlag].(*cli.BoolFlag).Value,
@@ -209,6 +211,10 @@ func (s *Command) run() error {
 		UpstreamCacheRetention:     flags[UpstreamCacheRetentionFlag].(*cli.StringFlag).Value,
 		UpstreamAutoCreate:         flags[UpstreamAutoCreateFlag].(*cli.StringFlag).Value,
 		UpstreamRejectExpiredKeys:  flags[UpstreamRejectExpiredSigningKeysFlag].(*cli.BoolFlag).Value,
+	}
+
+	if err := userConfig.ValidateAuthentication(); err != nil {
+		return err
 	}
 
 	if s.RunningMode == "debug" {

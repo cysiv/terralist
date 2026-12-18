@@ -49,6 +49,8 @@ External links should open in a new tab; in-doc links should not.
 
 ## Images
 
+Images are rendered as alt text to prevent automatic requests to remote hosts.
+
 ![Terralist logo](/terralist.svg "Terralist logo")
 
 ## Unordered lists
@@ -174,25 +176,25 @@ and without disrupting the surrounding blocks.
 
     > Even a blockquote inside the footnote.
 
-## HTML pass-through
+## Raw HTML escaping
 
 <details>
 <summary>Click to expand</summary>
 
-Hidden content with **markdown** still rendered inside.
+Raw HTML is shown as text and is not interpreted.
 
 </details>
 
-<kbd>Cmd</kbd> + <kbd>K</kbd> chord rendered with raw HTML.
+<kbd>Cmd</kbd> + <kbd>K</kbd> is also shown as literal HTML text.
 
 ## Emoji shortcodes
 
 :rocket: launching, :sparkles: looking shiny, :white_check_mark: validated.
 
-## Disallowed raw HTML
+## Raw HTML safety
 
-GFM strips dangerous tags such as \`<script>\` and \`<iframe>\`. The
-following should render as escaped text rather than executing:
+Raw HTML, including tags such as \`<script>\`, \`<iframe>\`, and \`<img>\`,
+is rendered as escaped text rather than interpreted:
 
 <script>alert('xss')</script>
 `;

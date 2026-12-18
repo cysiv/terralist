@@ -72,6 +72,13 @@ type Config struct {
 }
 
 func NewServer(userConfig UserConfig, config Config) (*Server, error) {
+	if err := userConfig.ValidateAuthentication(); err != nil {
+		return nil, err
+	}
+	if (userConfig.OauthProvider != "") != (config.Provider != nil) {
+		return nil, fmt.Errorf("oauth-provider configuration does not match the initialized OAuth provider")
+	}
+
 	// Set Gin mode based on the configuration
 	switch config.RunningMode {
 	case "release":
@@ -100,6 +107,29 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
 	hostURL, err := url.Parse(userConfig.URL)
 	if err != nil {
 		return nil, fmt.Errorf("host URL cannot be parsed")
+	}
+
+	var passwordLogin services.PasswordLoginAuthenticator
+	if userConfig.LoginUsername != "" || userConfig.LoginPassword != "" {
+		decodedPassword, err := userConfig.decodedLoginPassword()
+		if err != nil {
+			return nil, fmt.Errorf("invalid dashboard password login configuration: %w", err)
+		}
+
+		passwordLogin, err = services.NewStaticPasswordLoginAuthenticator(
+			userConfig.LoginUsername,
+			decodedPassword,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("invalid dashboard password login configuration: %w", err)
+		}
+	}
+
+	crossOrigin := http.NewCrossOriginProtection()
+	if hostURL.Scheme != "" && hostURL.Host != "" {
+		if err := crossOrigin.AddTrustedOrigin(hostURL.Scheme + "://" + hostURL.Host); err != nil {
+			return nil, fmt.Errorf("host URL cannot be used as a trusted origin: %w", err)
+		}
 	}
 
 	// Apply initial migration
@@ -142,6 +172,12 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
 
 	// Parse token expiration duration
 	tokenExpirationSeconds := services.ParseTokenExpiration(userConfig.AuthTokenExpiration)
+	var passwordLoginRateLimiter interface {
+		Allow(ip string) bool
+	}
+	if passwordLogin != nil {
+		passwordLoginRateLimiter = handlers.NewRateLimiter(10, time.Minute)
+	}
 
 	loginService := &services.DefaultLoginService{
 		Provider: config.Provider,
@@ -155,8 +191,12 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
 	}
 
 	loginController := &controllers.DefaultLoginController{
-		Store:        config.Store,
-		LoginService: loginService,
+		Store:                    config.Store,
+		LoginService:             loginService,
+		OAuthEnabled:             config.Provider != nil,
+		PasswordLogin:            passwordLogin,
+		PasswordLoginRateLimiter: passwordLoginRateLimiter,
+		CrossOrigin:              crossOrigin,
 
 		StateKey: stateKey,
 		HostURL:  hostURL,
@@ -351,13 +391,6 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
 		Repository: apiKeyRepository,
 	}
 
-	crossOrigin := http.NewCrossOriginProtection()
-	if hostURL.Scheme != "" && hostURL.Host != "" {
-		if err := crossOrigin.AddTrustedOrigin(hostURL.Scheme + "://" + hostURL.Host); err != nil {
-			return nil, fmt.Errorf("host URL cannot be used as a trusted origin: %w", err)
-		}
-	}
-
 	authentication := &handlers.Authentication{
 		ApiKeyService: apiKeyService,
 		MasterApiKey:  userConfig.MasterApiKey,
@@ -522,9 +555,18 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
 		Prefix: "/.well-known",
 	})
 
+	oauthProviders := make([]string, 0, 1)
+	oauthAuthorizationEndpoint := ""
+	oauthTokenEndpoint := ""
+	if config.Provider != nil {
+		oauthProviders = append(oauthProviders, userConfig.OauthProvider)
+		oauthAuthorizationEndpoint = apiV1Group.Prefix() + loginController.AuthorizationRoute()
+		oauthTokenEndpoint = apiV1Group.Prefix() + loginController.TokenRoute()
+	}
+
 	wellKnownGroup.Register(&controllers.DefaultServiceDiscoveryController{
-		AuthorizationEndpoint: apiV1Group.Prefix() + loginController.AuthorizationRoute(),
-		TokenEndpoint:         apiV1Group.Prefix() + loginController.TokenRoute(),
+		AuthorizationEndpoint: oauthAuthorizationEndpoint,
+		TokenEndpoint:         oauthTokenEndpoint,
 		ModuleEndpoint:        apiV1Group.Prefix() + moduleController.TerraformApi(),
 		ProviderEndpoint:      apiV1Group.Prefix() + providerController.TerraformApi(),
 	})
@@ -537,11 +579,12 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
 		HostURL:               hostURL.String(),
 		CanonicalDomain:       hostURL.Host,
 		CustomCompanyName:     userConfig.CustomCompanyName,
-		OauthProviders:        []string{userConfig.OauthProvider},
-		AuthorizationEndpoint: apiV1Group.Prefix() + loginController.AuthorizationRoute(),
+		OauthProviders:        oauthProviders,
+		AuthorizationEndpoint: oauthAuthorizationEndpoint,
 		SessionDetailsRoute:   apiV1Group.Prefix() + loginController.SessionDetailsRoute(),
 		ClearSessionRoute:     apiV1Group.Prefix() + loginController.ClearSessionRoute(),
 		SamlDisplayName:       userConfig.SamlDisplayName,
+		PasswordLoginEnabled: passwordLogin != nil,
 	})
 
 	return &Server{

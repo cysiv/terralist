@@ -31,18 +31,6 @@ const escapeAttr = (value: string): string =>
 const stripHtml = (html: string): string => html.replace(/<[^>]*>/g, '').trim();
 
 /**
- * GFM "Disallowed Raw HTML" extension (spec section 6.11). Replaces the
- * leading `<` of any disallowed tag with `&lt;` so it renders as literal
- * text rather than executing. Operates on the final HTML, after marked has
- * already escaped content inside code blocks and inline code.
- */
-const DISALLOWED_RAW_HTML_RE =
-  /<(\/?)(title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?=[\s/>])/gi;
-
-const stripDisallowedRawHtml = (html: string): string =>
-  html.replace(DISALLOWED_RAW_HTML_RE, '&lt;$1$2');
-
-/**
  * Allowlist of URL schemes considered safe for `<a href>`. Prevents
  * `javascript:` / `data:` / `vbscript:` URLs from sneaking through user
  * markdown.
@@ -163,14 +151,18 @@ export const render = (source: string, options?: RenderOptions): string => {
   marked.use({
     hooks: {
       postprocess(html: string): string {
-        let out = stripDisallowedRawHtml(html);
-        if (routePath) {
-          out = rewriteFragmentLinksForSpaHash(out, routePath);
-        }
-        return out;
+        return routePath
+          ? rewriteFragmentLinksForSpaHash(html, routePath)
+          : html;
       }
     },
     renderer: {
+      html({ text }) {
+        return escapeAttr(text);
+      },
+      image({ text }) {
+        return escapeAttr(text);
+      },
       heading(this: RendererThis, { tokens, depth }) {
         // Render the heading's inline content first so we can derive a slug
         // from the plain text and use the rendered HTML as the visible label.

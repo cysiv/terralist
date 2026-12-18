@@ -25,6 +25,7 @@ Terralist implements the [Terraform registry protocols](https://developer.hashic
 - **Web dashboard**: browse artifacts, view documentation, and manage authorities and API keys
 - **RBAC**: fine-grained access control with built-in roles (`admin`, `readonly`, `anonymous`) and custom policies via [Casbin](https://casbin.org/)
 - **Multiple OAuth providers**: authenticate via GitHub, GitLab, BitBucket, or any OIDC-compatible provider
+- **Optional dashboard password login**: enable a shared username and password alongside OAuth
 - **API keys with scoped policies**: create API keys for CI/CD with per-key RBAC policies and organizational scopes
 - **Storage backends**: store artifacts in AWS S3, Azure Blob, Google Cloud Storage, local filesystem, or proxy mode
 - **Prometheus metrics**: monitor uploads, downloads, API key usage, storage operations, and HTTP request latency
@@ -53,6 +54,8 @@ EOF
 ```
 
 Then open [http://localhost:5758](http://localhost:5758) in your browser.
+
+For dashboard-only password login, both OAuth settings and provider credentials can be omitted when you configure `login-username` and `login-password`. Provide the password as standard Base64; this is encoding, not encryption. This does not enable Terraform CLI login, which still requires an OAuth provider.
 
 See the [getting started guide](https://www.terralist.io/getting-started/) for detailed setup instructions including HTTPS configuration for Terraform CLI integration.
 

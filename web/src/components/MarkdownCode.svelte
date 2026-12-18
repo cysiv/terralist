@@ -2,20 +2,7 @@
   /* eslint-disable svelte/no-dom-manipulating */
   import { onDestroy, onMount } from 'svelte';
   import context, { type Theme } from '@/context';
-
-  type ShikiHighlighter = {
-    codeToHtml: (
-      code: string,
-      options: { lang?: string; theme?: string; transformers?: unknown[] }
-    ) => Promise<string>;
-  };
-
-  type ShikiModule = {
-    createHighlighter: (options: {
-      themes?: readonly string[];
-      langs?: readonly string[];
-    }) => Promise<ShikiHighlighter>;
-  };
+  import type { Highlighter as ShikiHighlighter } from 'shiki';
 
   type MermaidApi = {
     initialize: (config: {
@@ -88,8 +75,8 @@
     if (shiki) return shiki;
     if (shikiHighlighter) return shikiHighlighter;
     if (!shikiLoading) {
-      shikiLoading = import('https://cdn.jsdelivr.net/npm/shiki@3.15.0/+esm')
-        .then(async ({ createHighlighter }: ShikiModule) => {
+      shikiLoading = import('shiki')
+        .then(async ({ createHighlighter }) => {
           shikiHighlighter = await createHighlighter({
             themes: ['github-light', 'github-dark'],
             langs: [
@@ -124,20 +111,16 @@
     if (mermaid) return mermaid;
     if (mermaidFallback) return mermaidFallback;
     if (!mermaidLoading) {
-      mermaidLoading =
-        import('https://cdn.jsdelivr.net/npm/mermaid@10.9.0/+esm')
-          .then(module => {
-            mermaidFallback = module.default as MermaidApi;
-          })
-          .catch(err => {
-            console.error(
-              'Failed to load mermaid from CDN in MarkdownCode:',
-              err
-            );
-          })
-          .finally(() => {
-            mermaidLoading = null;
-          });
+      mermaidLoading = import('mermaid')
+        .then(module => {
+          mermaidFallback = module.default as MermaidApi;
+        })
+        .catch(err => {
+          console.error('Failed to load Mermaid in MarkdownCode:', err);
+        })
+        .finally(() => {
+          mermaidLoading = null;
+        });
     }
 
     await mermaidLoading;

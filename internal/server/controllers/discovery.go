@@ -36,17 +36,20 @@ func (c *DefaultServiceDiscoveryController) Subscribe(apis ...*gin.RouterGroup) 
 	api.GET(
 		"/terraform.json",
 		func(ctx *gin.Context) {
-			ctx.JSON(http.StatusOK, gin.H{
-				"login.v1": gin.H{
+			discovery := gin.H{
+				"modules.v1":   c.ModuleEndpoint,
+				"providers.v1": c.ProviderEndpoint,
+			}
+			if c.AuthorizationEndpoint != "" && c.TokenEndpoint != "" {
+				discovery["login.v1"] = gin.H{
 					"client":      "terraform-cli",
 					"grant_types": []string{"authz_code"},
 					"authz":       c.AuthorizationEndpoint,
 					"token":       c.TokenEndpoint,
 					"ports":       oauth.TerraformPorts,
-				},
-				"modules.v1":   c.ModuleEndpoint,
-				"providers.v1": c.ProviderEndpoint,
-			})
+				}
+			}
+			ctx.JSON(http.StatusOK, discovery)
 		},
 	)
 }

@@ -66,11 +66,23 @@ Footnote reference[^one].
     );
   });
 
-  it('escapes GFM disallowed raw HTML tags', (): void => {
-    const html = render("<script>alert('xss')</script>");
+  it('escapes all raw HTML, including event-handler markup', (): void => {
+    const html = render(
+      '<img src="x" onerror="alert(1)"><svg onload="alert(1)"></svg>'
+    );
 
-    expect(html).toContain("&lt;script>alert('xss')&lt;/script>");
-    expect(html).not.toContain("<script>alert('xss')</script>");
+    expect(html).toContain('&lt;img');
+    expect(html).toContain('&lt;svg');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<svg');
+  });
+
+  it('renders remote Markdown image alt text without fetching the image', (): void => {
+    const html = render('![Tracking pixel](https://tracker.example/pixel.png)');
+
+    expect(html).toContain('Tracking pixel');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('tracker.example');
   });
 
   it('emits UTF-8-safe code placeholders for Svelte mounting', (): void => {

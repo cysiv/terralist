@@ -9,10 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
+	"time"
 
+	"terralist/internal/server/handlers"
 	"terralist/internal/server/models/oauth"
 	"terralist/internal/server/services"
+	"terralist/pkg/session/cookie"
 
 	"github.com/gin-gonic/gin"
 	. "github.com/smartystreets/goconvey/convey"
@@ -38,6 +42,7 @@ func setupLoginRouter(t *testing.T) (*gin.Engine, *services.MockLoginService) {
 
 	controller := &DefaultLoginController{
 		LoginService: mockService,
+		OAuthEnabled: true,
 		HostURL:      hostURL,
 		StateKey:     loginTestStateKey,
 	}
@@ -53,6 +58,57 @@ func setupLoginRouter(t *testing.T) (*gin.Engine, *services.MockLoginService) {
 	controller.Subscribe(groups...)
 
 	return router, mockService
+}
+
+type passwordAuthenticatorFunc func(username, password string) bool
+
+func (f passwordAuthenticatorFunc) Authenticate(username, password string) bool {
+	return f(username, password)
+}
+
+func setupPasswordLoginRouter(t *testing.T, authenticate services.PasswordLoginAuthenticator) *gin.Engine {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+	store, err := (&cookie.Creator{}).New(&cookie.Config{
+		Name:   "test-session",
+		Secret: strings.Repeat("s", 32),
+	})
+	if err != nil {
+		t.Fatalf("create cookie session store: %v", err)
+	}
+
+	trustedOrigin := http.NewCrossOriginProtection()
+	if err := trustedOrigin.AddTrustedOrigin("https://registry.example.com"); err != nil {
+		t.Fatalf("add trusted origin: %v", err)
+	}
+
+	hostURL, err := url.Parse("https://registry.example.com")
+	if err != nil {
+		t.Fatalf("parse host URL: %v", err)
+	}
+
+	rateLimiter := handlers.NewRateLimiter(10, time.Minute)
+	t.Cleanup(rateLimiter.Stop)
+
+	controller := &DefaultLoginController{
+		Store:                    store,
+		PasswordLogin:             authenticate,
+		PasswordLoginRateLimiter: rateLimiter,
+		CrossOrigin:               trustedOrigin,
+		HostURL:                   hostURL,
+	}
+
+	router := gin.New()
+	group := router.Group("/v1")
+	paths := controller.Paths()
+	groups := make([]*gin.RouterGroup, len(paths))
+	for i, path := range paths {
+		groups[i] = group.Group(path)
+	}
+	controller.Subscribe(groups...)
+
+	return router
 }
 
 func signedState(t *testing.T, r oauth.Request) string {
@@ -264,4 +320,145 @@ func TestLoginController_Redirect(t *testing.T) {
 			})
 		})
 	})
+}
+
+func TestLoginController_PasswordLogin(t *testing.T) {
+	router := setupPasswordLoginRouter(t, passwordAuthenticatorFunc(func(username, password string) bool {
+		return username == "example-user" && password == "example-password"
+	}))
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"https://registry.example.com/v1/api/auth/password",
+		strings.NewReader(`{"username":"example-user","password":"example-password"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://registry.example.com")
+	request.Header.Set("X-Forwarded-Proto", "https")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("password login status = %d, want %d", response.Code, http.StatusNoContent)
+	}
+
+	cookies := response.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("expected login to set a session cookie")
+	}
+
+	sessionRequest := httptest.NewRequest(http.MethodGet, "https://registry.example.com/v1/api/auth/session", nil)
+	sessionRequest.AddCookie(cookies[0])
+	sessionResponse := httptest.NewRecorder()
+	router.ServeHTTP(sessionResponse, sessionRequest)
+
+	if sessionResponse.Code != http.StatusOK {
+		t.Fatalf("session status = %d, want %d", sessionResponse.Code, http.StatusOK)
+	}
+	if !strings.Contains(sessionResponse.Body.String(), `"name":"example-user"`) {
+		t.Fatalf("session did not contain configured username: %s", sessionResponse.Body.String())
+	}
+}
+
+func TestLoginController_DisablesOAuthRoutesWithoutProvider(t *testing.T) {
+	router := setupPasswordLoginRouter(t, passwordAuthenticatorFunc(func(string, string) bool {
+		return true
+	}))
+
+	requests := []struct {
+		method string
+		path   string
+	}{
+		{method: http.MethodGet, path: "/v1/auth/authorization"},
+		{method: http.MethodPost, path: "/v1/auth/token"},
+		{method: http.MethodGet, path: "/v1/api/auth/redirect"},
+	}
+
+	for _, test := range requests {
+		request := httptest.NewRequest(test.method, test.path, nil)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+
+		if response.Code != http.StatusNotFound {
+			t.Errorf("%s %s status = %d, want %d", test.method, test.path, response.Code, http.StatusNotFound)
+		}
+	}
+}
+
+func TestLoginController_PasswordLoginRejectsInvalidCredentials(t *testing.T) {
+	router := setupPasswordLoginRouter(t, passwordAuthenticatorFunc(func(string, string) bool {
+		return false
+	}))
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"https://registry.example.com/v1/api/auth/password",
+		strings.NewReader(`{"username":"unknown","password":"incorrect"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://registry.example.com")
+	request.Header.Set("X-Forwarded-Proto", "https")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("password login status = %d, want %d", response.Code, http.StatusUnauthorized)
+	}
+	if len(response.Result().Cookies()) != 0 {
+		t.Fatal("invalid credentials unexpectedly set a session cookie")
+	}
+	if !strings.Contains(response.Body.String(), "invalid username or password") {
+		t.Fatalf("expected generic authentication error, got %s", response.Body.String())
+	}
+}
+
+func TestLoginController_PasswordLoginRejectsCrossOrigin(t *testing.T) {
+	authenticatorCalled := false
+	router := setupPasswordLoginRouter(t, passwordAuthenticatorFunc(func(string, string) bool {
+		authenticatorCalled = true
+		return true
+	}))
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"https://registry.example.com/v1/api/auth/password",
+		strings.NewReader(`{"username":"example-user","password":"example-password"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://attacker.example")
+	request.Header.Set("X-Forwarded-Proto", "https")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("password login status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+	if authenticatorCalled {
+		t.Fatal("cross-origin login reached the credential authenticator")
+	}
+}
+
+func TestLoginController_PasswordLoginRejectsInsecureTransport(t *testing.T) {
+	authenticatorCalled := false
+	router := setupPasswordLoginRouter(t, passwordAuthenticatorFunc(func(string, string) bool {
+		authenticatorCalled = true
+		return true
+	}))
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"https://registry.example.com/v1/api/auth/password",
+		strings.NewReader(`{"username":"example-user","password":"example-password"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://registry.example.com")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("password login status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+	if authenticatorCalled {
+		t.Fatal("insecure login reached the credential authenticator")
+	}
 }

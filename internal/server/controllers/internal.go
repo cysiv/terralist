@@ -23,6 +23,7 @@ type DefaultInternalController struct {
 	SessionDetailsRoute   string
 	ClearSessionRoute     string
 	SamlDisplayName       string
+	PasswordLoginEnabled bool
 }
 
 func (c *DefaultInternalController) Paths() []string {
@@ -45,6 +46,7 @@ func (c *DefaultInternalController) Subscribe(apis ...*gin.RouterGroup) {
 					"endpoint":               c.AuthorizationEndpoint,
 					"session_endpoint":       c.SessionDetailsRoute,
 					"clear_session_endpoint": c.ClearSessionRoute,
+					"password_login_enabled": c.PasswordLoginEnabled,
 				},
 			})
 		},

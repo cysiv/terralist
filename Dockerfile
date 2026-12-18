@@ -79,6 +79,7 @@ RUN apk add --no-cache \
 
 COPY docker-entrypoint.sh /usr/local/bin/
 COPY --from=backend /go/src/terralist/terralist /usr/local/bin
+COPY config.yaml /etc
 
 ENTRYPOINT [ "docker-entrypoint.sh" ]
 CMD [ "server" ]

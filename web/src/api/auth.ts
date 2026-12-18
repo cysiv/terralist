@@ -20,6 +20,12 @@ const actions = {
       .then(handleResponse<SessionDetails>)
       .catch(handleError),
 
+  passwordLogin: async (username: string, password: string) =>
+    axios
+      .post<void>('/v1/api/auth/password', { username, password })
+      .then(handleResponse<void>)
+      .catch(handleError),
+
   clearSession: async () =>
     axios
       .delete<boolean>(config.runtime.TERRALIST_SESSION_ENDPOINT)
@@ -35,6 +41,8 @@ const actions = {
 
 const Auth = {
   getSession: async () => await actions.getSession(),
+  passwordLogin: async (username: string, password: string) =>
+    await actions.passwordLogin(username, password),
   clearSession: async () => await actions.clearSession(),
   getSettingsCapability: async () => await actions.getSettingsCapability()
 };

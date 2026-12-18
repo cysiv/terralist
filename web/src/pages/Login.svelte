@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { push } from 'svelte-spa-router';
   import config from '@/config';
+  import { Auth } from '@/api/auth';
 
   import Icon from '@/components/Icon.svelte';
   import Button from '@/components/Button.svelte';
@@ -27,11 +29,35 @@
   };
 
   let loginDisabled: boolean = false;
+  let username = '';
+  let password = '';
+  let passwordLoginError = '';
 
   const onLogin = async (provider: string) => {
     if (!loginDisabled) {
       loginDisabled = true;
       formRef[provider]?.submit();
+    }
+  };
+
+  const onPasswordLogin = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (loginDisabled) return;
+
+    loginDisabled = true;
+    passwordLoginError = '';
+    try {
+      const result = await Auth.passwordLogin(username, password);
+      if (result.status === 'OK') {
+        await push('/');
+      } else {
+        passwordLoginError = 'Invalid username or password.';
+      }
+    } catch {
+      passwordLoginError = 'Unable to sign in. Please try again.';
+    } finally {
+      password = '';
+      loginDisabled = false;
     }
   };
 
@@ -80,6 +106,8 @@
       transition-width
       trainsition-slowest
       ease
+      max-h-screen
+      overflow-y-auto
       rounded-2xl
       bg-slate-200
       grid
@@ -131,6 +159,49 @@
           </form>
         {/if}
       {/each}
+      {#if config.runtime.TERRALIST_PASSWORD_LOGIN_ENABLED}
+        {#if providers.length > 0}
+          <div class="w-full flex items-center gap-3 text-xs opacity-60">
+            <span class="h-px flex-1 bg-slate-400"></span>
+            <span>or sign in with a password</span>
+            <span class="h-px flex-1 bg-slate-400"></span>
+          </div>
+        {/if}
+        <form class="w-full grid gap-4 text-left" on:submit={onPasswordLogin}>
+          <label class="grid gap-1 text-sm font-medium">
+            Username
+            <input
+              class="rounded-lg border border-slate-400 bg-white px-3 py-2 text-slate-900"
+              autocomplete="username"
+              name="username"
+              required
+              bind:value={username}
+              disabled={loginDisabled} />
+          </label>
+          <label class="grid gap-1 text-sm font-medium">
+            Password
+            <input
+              class="rounded-lg border border-slate-400 bg-white px-3 py-2 text-slate-900"
+              autocomplete="current-password"
+              name="password"
+              type="password"
+              required
+              bind:value={password}
+              disabled={loginDisabled} />
+          </label>
+          {#if passwordLoginError}
+            <p class="text-sm text-red-700" role="alert">
+              {passwordLoginError}
+            </p>
+          {/if}
+          <button
+            class="w-full rounded-lg bg-teal-400 px-3 py-2 text-sm font-medium text-slate-600 enabled:hover:bg-teal-500 disabled:opacity-75"
+            type="submit"
+            disabled={loginDisabled}>
+            Sign in
+          </button>
+        </form>
+      {/if}
     </section>
   </container>
 </main>

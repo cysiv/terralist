@@ -6,6 +6,7 @@ type RuntimeVariables = {
   TERRALIST_AUTHORIZATION_ENDPOINT: string;
   TERRALIST_SESSION_ENDPOINT: string;
   TERRALIST_SAML_DISPLAY_NAME: string;
+  TERRALIST_PASSWORD_LOGIN_ENABLED: boolean;
 };
 
 type BuildVariables = {
@@ -20,7 +21,8 @@ const DEFAULT_RUNTIME_VARIABLES: RuntimeVariables = {
   // TODO: These should point to a mock endpoint for local development
   TERRALIST_AUTHORIZATION_ENDPOINT: '',
   TERRALIST_SESSION_ENDPOINT: '',
-  TERRALIST_SAML_DISPLAY_NAME: 'SSO'
+  TERRALIST_SAML_DISPLAY_NAME: 'SSO',
+  TERRALIST_PASSWORD_LOGIN_ENABLED: false
 };
 
 class Configuration {
@@ -38,8 +40,12 @@ class Configuration {
   async refresh(): Promise<void> {
     const cache = sessionStorage.getItem('runtime');
     if (cache) {
-      this.runtime = JSON.parse(cache);
-      return;
+      const cachedRuntime = JSON.parse(cache);
+      if (typeof cachedRuntime.TERRALIST_PASSWORD_LOGIN_ENABLED === 'boolean') {
+        this.runtime = cachedRuntime;
+        return;
+      }
+      sessionStorage.removeItem('runtime');
     }
 
     this.runtime = DEFAULT_RUNTIME_VARIABLES;
@@ -58,6 +64,8 @@ class Configuration {
       this.runtime.TERRALIST_AUTHORIZATION_ENDPOINT = data['auth']['endpoint'];
       this.runtime.TERRALIST_SESSION_ENDPOINT =
         data['auth']['session_endpoint'];
+      this.runtime.TERRALIST_PASSWORD_LOGIN_ENABLED =
+        data['auth']['password_login_enabled'] === true;
     }
 
     sessionStorage.setItem('runtime', JSON.stringify(this.runtime));

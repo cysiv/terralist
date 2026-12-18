@@ -19,14 +19,16 @@ Terraform authenticates users with [OAuth 2.0](https://oauth.net/2/). You will n
 
 ## Launch the server
 
-Once you have the executable, create a new configuration file to add the minimum required configuration.
-While Terralist can be highly configured, the following settings are required and Terralist cannot operate without them:
+Once you have the executable, create a new configuration file with the minimum required configuration.
+For OAuth login, configure the following:
 
 - `oauth-provider`: the OAuth provider you wish to use for your instance (e.g. `github`).
 - the OAuth provider configuration: it depends on what provider you selected (e.g. for GitHub, `gh-client-id` and `gh-client-secret`);
 - `token-signing-secret`: a random string to protect the tokens;
 - `oauth-state-secret`: a random string to protect the OAuth login flow;
 - `cookie-secret`: a random string to protect the cookies;
+
+Alternatively, for dashboard-only password login, omit `oauth-provider`, its provider credentials, and `oauth-state-secret`; set both `login-username` and `login-password` instead, with the password as standard Base64. `token-signing-secret` and `cookie-secret` are still required. Terraform CLI login requires an OAuth provider.
 
 ```yaml title="config.yaml"
 oauth-provider: github
